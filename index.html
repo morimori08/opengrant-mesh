@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenGrant Mesh — Open Agentic Web (MVP Profile 0.3)</title>
+  <meta name="description" content="Static open agentic website running portable multi-agent grant discovery, eligibility auditing, expected-value planning, and visitor-consented peer legal review directly in your browser." />
+  <link rel="agent-manifest" href="./agent-manifest.json" type="application/json" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div class="brand-block">
+        <span class="kicker">WORLDWIDE AGENTIC WEB · MVP PROFILE 0.3</span>
+        <h1 class="brand-title">OpenGrant Mesh</h1>
+        <p class="brand-subtitle">Portable multi-agent grant discovery, eligibility compliance, and expected-value planning running directly in your browser.</p>
+      </div>
+      <div class="masthead-controls">
+        <div class="status-pill" id="modeBadge" aria-live="polite">Mode: Deterministic Sandbox</div>
+        <button type="button" class="btn btn-primary" id="openByokBtn">Inference &amp; BYOK</button>
+        <a class="btn btn-ghost" href="./agent-manifest.json" target="_blank" rel="noopener">agent-manifest.json</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="profile-strip" aria-label="Applicant profile parameters">
+    <div class="profile-strip-inner">
+      <span class="strip-label">Applicant Context</span>
+      <label class="inline-field">
+        <span>Region</span>
+        <input type="text" id="profRegion" value="Japan" autocomplete="off" />
+      </label>
+      <label class="inline-field">
+        <span>Uses AI</span>
+        <select id="profUsesAi">
+          <option value="true" selected>Yes (disclosed)</option>
+          <option value="false">No</option>
+        </select>
+      </label>
+      <label class="inline-field">
+        <span>Student</span>
+        <select id="profStudent">
+          <option value="false" selected>No (Independent)</option>
+          <option value="true">Yes (Enrolled)</option>
+        </select>
+      </label>
+      <label class="inline-field">
+        <span>Opportunity Cost ($/hr)</span>
+        <input type="number" id="profRate" value="50" min="0" max="500" step="5" />
+      </label>
+      <label class="inline-field">
+        <span>Hours / Wk</span>
+        <input type="number" id="profHours" value="12" min="1" max="80" step="1" />
+      </label>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <!-- Left Column: Multi-Agent Dialogue & Grounded Answers -->
+    <section class="panel workbench-panel" aria-label="Multi-agent workbench">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Front Agent: <code>grant_concierge</code></h2>
+          <p class="panel-meta">Delegates to <code>discovery_scout</code>, <code>compliance_auditor</code>, <code>ev_planner</code>, and consented peers.</p>
+        </div>
+        <button type="button" class="btn btn-small btn-ghost" id="clearChatBtn">Clear</button>
+      </div>
+
+      <div class="sample-queries" id="sampleQueries" aria-label="Sample queries"></div>
+
+      <div class="transcript" id="transcript" role="log" aria-live="polite"></div>
+
+      <form class="composer" id="queryForm">
+        <label class="sr-only" for="queryInput">Ask OpenGrant Mesh</label>
+        <input
+          type="text"
+          id="queryInput"
+          placeholder="Ask about grants, check eligibility for OG-001, compute EV, or test a peer agent..."
+          autocomplete="off"
+          required
+        />
+        <button type="submit" class="btn btn-primary" id="sendBtn">Run Agents</button>
+      </form>
+    </section>
+
+    <!-- Right Column: Live Trace, Spec Inspector & Peer Security Sandbox -->
+    <aside class="panel inspector-panel" aria-label="Runtime telemetry and specification inspector">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="trace">Live Agent Trace</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="spec">Manifest &amp; Spec</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="peers">Peer Security</button>
+      </div>
+
+      <!-- Tab 1: Live Agent Trace -->
+      <div class="tab-pane active" id="tab-trace" role="tabpanel">
+        <div class="budget-bar" id="budgetBar">
+          <span>Steps: <strong id="statSteps">0/10</strong></span>
+          <span>Agents: <strong id="statAgents">0/12</strong></span>
+          <span>Peer Calls: <strong id="statPeers">0/4</strong></span>
+          <span>Elapsed: <strong id="statElapsed">0 ms</strong></span>
+        </div>
+        <div class="trace-list" id="traceList">
+          <p class="empty-note">Run any query to inspect agent delegation, grounded tool results, private context filtering, and peer consent decisions.</p>
+        </div>
+      </div>
+
+      <!-- Tab 2: Manifest & Spec Inspector -->
+      <div class="tab-pane" id="tab-spec" role="tabpanel">
+        <div class="spec-toolbar">
+          <div class="spec-pills" id="specSelector">
+            <button type="button" class="spec-pill active" data-artifact="manifest">agent-manifest.json</button>
+            <button type="button" class="spec-pill" data-artifact="network">opengrant_mesh.network.json</button>
+            <button type="button" class="spec-pill" data-artifact="wellknown">.well-known/nsdeploy-agent.json</button>
+            <button type="button" class="spec-pill" data-artifact="links">links.json</button>
+            <button type="button" class="spec-pill" data-artifact="peer">peers/legal_review/manifest</button>
+          </div>
+          <button type="button" class="btn btn-small btn-ghost" id="copyArtifactBtn">Copy JSON</button>
+        </div>
+        <div class="validation-strip" id="validationStrip">Validating artifacts...</div>
+        <pre class="code-viewer" id="artifactViewer">Loading...</pre>
+      </div>
+
+      <!-- Tab 3: Peer Security Sandbox -->
+      <div class="tab-pane" id="tab-peers" role="tabpanel">
+        <div class="peer-box">
+          <h3>Cross-Site Composition &amp; Trust Boundary</h3>
+          <p class="peer-copy">
+            Under MVP Profile 0.3, peer networks are fetched as public JSON definitions and executed locally inside your browser.
+            <code>peer_policy.mode</code> is <code>closed</code>, private context (<code>sly_data</code>) is deny-by-default, and visitor BYOK keys are never sent to any peer origin.
+          </p>
+          <div class="peer-actions">
+            <button type="button" class="btn btn-primary" id="testPeerConsentBtn">
+              1. Invoke Peer (Triggers Consent Card)
+            </button>
+            <button type="button" class="btn btn-outline-danger" id="testPeerBlockedBtn">
+              2. Test Explicit Blocklist (deny_origins)
+            </button>
+            <button type="button" class="btn btn-outline-danger" id="testPeerClosedBtn">
+              3. Test Unlisted Origin (closed policy)
+            </button>
+          </div>
+          <div class="peer-result-box" id="peerResultBox">
+            Select a test above to observe fail-closed enforcement or the interactive visitor consent flow.
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Grounded Catalog Directory -->
+  <section class="directory-section" aria-label="Grounded open grant catalog">
+    <div class="directory-header">
+      <div>
+        <h2>Grounded Grant &amp; Competition Catalog</h2>
+        <p class="panel-meta">12 curated open opportunities served statically from <code>./data/grants-catalog.json</code>. Zero backend database required.</p>
+      </div>
+      <div class="directory-filters">
+        <select id="catFilter" aria-label="Filter by category">
+          <option value="">All Categories</option>
+          <option value="ai-systems">ai-systems</option>
+          <option value="open-source">open-source</option>
+          <option value="creative-web">creative-web</option>
+          <option value="writing">writing</option>
+          <option value="translation">translation</option>
+          <option value="research">research</option>
+          <option value="civic-tech">civic-tech</option>
+        </select>
+        <select id="aiFilter" aria-label="Filter by AI policy">
+          <option value="">All AI Policies</option>
+          <option value="ai_compatible">AI Compatible (excludes prohibited)</option>
+          <option value="allowed">allowed</option>
+          <option value="allowed_with_disclosure">allowed_with_disclosure</option>
+          <option value="human_voice_required">human_voice_required</option>
+          <option value="prohibited">prohibited</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="catalog-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Opportunity</th>
+            <th>Category</th>
+            <th class="num">Award (USD)</th>
+            <th>Deadline (UTC)</th>
+            <th>AI Policy</th>
+            <th>IP Model</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="catalogTableBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>OpenGrant Mesh · MIT License · Built by Yoshitaka Morita (VocadiabloLab) for the Open Agentic Web Challenge</span>
+      <span class="footer-links">
+        <a href="./agent-manifest.json" target="_blank" rel="noopener">Manifest</a>
+        <a href="./opengrant_mesh.network.json" target="_blank" rel="noopener">Network JSON</a>
+        <a href="./.well-known/nsdeploy-agent.json" target="_blank" rel="noopener">.well-known</a>
+        <a href="./links.json" target="_blank" rel="noopener">links.json</a>
+      </span>
+    </div>
+  </footer>
+
+  <!-- Modal 1: Inference & BYOK Settings -->
+  <dialog class="modal" id="byokModal" aria-labelledby="byokModalTitle">
+    <form method="dialog" class="modal-card" id="byokForm">
+      <div class="modal-head">
+        <h2 id="byokModalTitle">Pluggable Inference &amp; BYOK Router</h2>
+        <button type="button" class="btn btn-small btn-ghost" id="closeByokBtn">Close</button>
+      </div>
+      <p class="modal-note">
+        Site hosts never fund visitor inference in static BYOK mode. Your key stays in origin-scoped <code>localStorage</code> and is attached exclusively to requests sent to your selected LLM router—never to peer sites, manifests, or traces.
+      </p>
+
+      <label class="field-block">
+        <span>Execution Mode</span>
+        <select id="llmModeSelect">
+          <option value="sandbox">Deterministic Local Sandbox (Instant, Zero API Key)</option>
+          <option value="byok">Live BYOK Router (Mozilla Otari / OpenAI-Compatible)</option>
+        </select>
+      </label>
+
+      <div id="byokFields" class="byok-fields">
+        <label class="field-block">
+          <span>Router Preset</span>
+          <select id="routerPresetSelect">
+            <option value="otari">Mozilla Otari (https://api.otari.ai/api/v1)</option>
+            <option value="openai">OpenAI (https://api.openai.com/v1)</option>
+            <option value="openrouter">OpenRouter (https://openrouter.ai/api/v1)</option>
+            <option value="custom">Custom OpenAI-Compatible Endpoint</option>
+          </select>
+        </label>
+        <label class="field-block">
+          <span>Router Base URL</span>
+          <input type="url" id="llmBaseUrl" value="https://api.otari.ai/api/v1" placeholder="https://api.otari.ai/api/v1" />
+        </label>
+        <label class="field-block">
+          <span>Model ID</span>
+          <input type="text" id="llmModel" value="meta-llama/llama-3.3-70b-instruct" placeholder="meta-llama/llama-3.3-70b-instruct" />
+        </label>
+        <label class="field-block">
+          <span>Visitor API Key (BYOK)</span>
+          <input type="password" id="llmApiKey" placeholder="Enter your Otari or OpenAI-compatible API key" autocomplete="off" />
+        </label>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-danger" id="clearKeyBtn">Delete Stored Key</button>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-ghost" id="cancelByokBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="saveByokBtn">Save Configuration</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal 2: Visitor Peer Consent Gate -->
+  <dialog class="modal" id="consentModal" aria-labelledby="consentModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="consentModalTitle">Visitor Approval Required: Load Peer Agent</h2>
+      </div>
+      <p class="modal-note">
+        OpenGrant Mesh is requesting your approval before fetching a peer site's public manifest and executing its front agent locally in your browser.
+      </p>
+      <dl class="consent-grid">
+        <dt>Destination Origin</dt>
+        <dd id="consentOrigin">—</dd>
+        <dt>Requested Network</dt>
+        <dd id="consentNetwork">—</dd>
+        <dt>Manifest URL</dt>
+        <dd id="consentManifest">—</dd>
+        <dt>Stated Purpose</dt>
+        <dd id="consentPurpose">—</dd>
+        <dt>Request Preview (≤140 chars)</dt>
+        <dd id="consentPreview">—</dd>
+        <dt>Trust Guarantees</dt>
+        <dd id="consentPrivacy">—</dd>
+      </dl>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-danger" id="declinePeerBtn">Decline Contact</button>
+        <button type="button" class="btn btn-primary" id="approvePeerBtn">Approve &amp; Run Locally</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

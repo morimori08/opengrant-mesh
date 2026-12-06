@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "networks": {
+    "opengrant_mesh": {
+      "legal_reviewer": "./peers/legal_review/legal_reviewer",
+      "translation_reviewer": "https://translate-peer.opengrant.example/translation_reviewer"
+    }
+  }
+}

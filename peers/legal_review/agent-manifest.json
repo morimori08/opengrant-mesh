@@ -1,0 +1,42 @@
+{
+  "spec_profile": "worldwide-agentic-web/mvp-0.3",
+  "brand": "OpenGrant Legal & IP Review Peer",
+  "description": "Independent peer agent network specializing in creator IP retention, open-source license obligations, dual-submission conflict checks, and AI disclosure clause interpretation.",
+  "networks": [
+    {
+      "name": "legal_reviewer",
+      "front_man": "ip_clause_counsel",
+      "hocon": "./legal_reviewer.network.json",
+      "description": "Reviews IP ownership terms, dual-submission rules, and AI disclosure clauses for independent creators and researchers.",
+      "tags": [
+        "peer-agent",
+        "ip-review",
+        "open-source-licensing",
+        "ai-disclosure"
+      ],
+      "sample_queries": [
+        "Review IP ownership and open-source terms for creator_retains vs open_source_required.",
+        "Explain dual-submission risk when entering a competition with non_exclusive_license terms."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "note": "Informational only when loaded as a peer; caller runtime router always takes precedence per MVP Profile 0.3 Section 4."
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "require_visitor_consent": true,
+    "deny_origins": [],
+    "note": "Leaf peer network; initiates no further outbound peer calls."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "legal_reviewer",
+    "front_man": "ip_clause_counsel",
+    "available": false,
+    "reason": "Static peer network bundle executed inside the caller's browser runtime."
+  }
+}

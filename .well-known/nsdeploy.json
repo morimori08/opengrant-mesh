@@ -1,0 +1,28 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "manifest": "../agent-manifest.json",
+  "exports": [
+    {
+      "network": "opengrant_mesh",
+      "front_man": "grant_concierge",
+      "aliases": [
+        "opengrant_mesh",
+        "grant_concierge"
+      ],
+      "url": "opengrant_mesh"
+    }
+  ],
+  "imports": [
+    {
+      "alias": "legal_reviewer",
+      "default_url": "./peers/legal_review/legal_reviewer"
+    },
+    {
+      "alias": "translation_reviewer",
+      "default_url": "https://translate-peer.opengrant.example/translation_reviewer"
+    }
+  ],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

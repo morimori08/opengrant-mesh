@@ -1,0 +1,112 @@
+{
+  "spec_profile": "worldwide-agentic-web/mvp-0.3",
+  "brand": "OpenGrant Mesh",
+  "description": "An open agentic website helping independent creators, researchers, and writers discover grants and open competitions, audit eligibility and AI-disclosure rules, calculate net expected value, and consult peer review agents directly in the browser.",
+  "networks": [
+    {
+      "name": "opengrant_mesh",
+      "front_man": "grant_concierge",
+      "hocon": "./opengrant_mesh.network.json",
+      "description": "Multi-agent grant discovery, eligibility and AI-policy auditing, net expected-value portfolio planning, and consented peer legal review.",
+      "tags": [
+        "agentified-website",
+        "grants",
+        "competitions",
+        "eligibility",
+        "expected-value",
+        "open-agentic-web"
+      ],
+      "sample_queries": [
+        "Find global open-source or AI grants over $5,000 that allow disclosed AI tools.",
+        "Check my eligibility from Japan using disclosed AI tools for the Open Agentic Web Challenge and the Nordic Analog Literature Prize.",
+        "Build an expected-value submission plan for grants OG-001, OG-003, and OG-005 at $65/hour opportunity cost.",
+        "Consult the Legal Review peer agent on IP ownership and dual-submission clauses for OG-001.",
+        "Inspect peer policy for https://untrusted-scraper.example/rogue_agent and explain why it is blocked."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1",
+    "supported_protocols": [
+      "openai-chat-completions-v1"
+    ],
+    "offline_deterministic_sandbox": true
+  },
+  "allowed_peers": [
+    "https://translate-peer.opengrant.example",
+    "https://legal-peer.opengrant.example",
+    "http://localhost:8081"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "require_visitor_consent": true,
+    "consent_scope": "session-origin",
+    "private_context_default": "deny",
+    "deny_origins": [
+      "https://untrusted-scraper.example",
+      "http://insecure-peer.invalid"
+    ],
+    "note": "Contacts only same-origin declared peer bundles or partner origins listed in allowed_peers after explicit visitor consent. Rejects all deny_origins and never forwards BYOK credentials or unfiltered private context (sly_data)."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "opengrant_mesh",
+    "front_man": "grant_concierge",
+    "available": false,
+    "reason": "Static open-web bundle; a hosted MCP facade requires an application server. Grounded capabilities run locally via registered browser site actions."
+  },
+  "theme": {
+    "primary": "#163832",
+    "accent": "#a15c07",
+    "surface": "#f7f5f0"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "opengrant_mesh",
+        "front_man": "grant_concierge",
+        "aliases": [
+          "opengrant_mesh",
+          "grant_concierge"
+        ],
+        "url": "opengrant_mesh"
+      }
+    ],
+    "imports": [
+      {
+        "alias": "legal_reviewer",
+        "default_url": "./peers/legal_review/legal_reviewer",
+        "purpose": "Audit IP retention, open-source licensing, dual-submission clauses, and AI disclosure obligations."
+      },
+      {
+        "alias": "translation_reviewer",
+        "default_url": "https://translate-peer.opengrant.example/translation_reviewer",
+        "purpose": "Check bilingual abstract parity and international formatting compliance."
+      }
+    ],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./runtime/agent-runtime.js",
+    "agentTools": [
+      "search_grants",
+      "check_eligibility",
+      "build_submission_plan",
+      "inspect_peer_policy"
+    ]
+  }
+}

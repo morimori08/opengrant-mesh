@@ -1,0 +1,49 @@
+{
+  "metadata": {
+    "name": "legal_reviewer",
+    "version": "0.3.0",
+    "spec_profile": "worldwide-agentic-web/mvp-0.3",
+    "description": "Peer network for reviewing intellectual property ownership, open-source license requirements, AI disclosure clauses, and dual-submission rules."
+  },
+  "llm_config": {
+    "model_name": "meta-llama/llama-3.3-70b-instruct",
+    "temperature": 0.1
+  },
+  "max_steps": 4,
+  "commondefs": {
+    "replacement_strings": {
+      "disclaimer": "Informational compliance note grounded in public grant metadata; verify binding terms on the organizer's official rules page."
+    }
+  },
+  "tools": [
+    {
+      "name": "ip_clause_counsel",
+      "role": "front_man",
+      "function": {
+        "description": "Evaluates IP ownership models (creator_retains, open_source_required, non_exclusive_license), dual-submission permissions, and AI disclosure risks.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "Concise clause review question (no personal PII or credentials)."
+            }
+          },
+          "required": [
+            "request"
+          ]
+        }
+      },
+      "instructions": "You are the Legal & IP Review Peer agent. Provide concise, structured clause risk notes covering IP ownership, dual-submission conflict, and AI-disclosure wording. Never request personal credentials. Always include: {disclaimer}",
+      "allow": {
+        "to_downstream": {
+          "sly_data": []
+        },
+        "from_downstream": {
+          "sly_data": []
+        }
+      },
+      "tools": []
+    }
+  ]
+}
