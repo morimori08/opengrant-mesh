@@ -573,7 +573,10 @@ async function bootstrap() {
       manifest,
       network,
       catalog,
-      siteOrigin: window.location.origin === "null" ? "https://opengrant-mesh.local" : window.location.origin,
+      siteOrigin:
+        window.location.origin === "null"
+          ? "https://opengrant-mesh.local/"
+          : new URL("./", window.location.href).href,
       loadJson,
       llmConfig: savedCfg,
       onPeerConsent: askVisitorPeerConsent

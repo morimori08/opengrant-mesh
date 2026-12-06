@@ -181,6 +181,12 @@ export function resolveCommondefs(network) {
   return cloned;
 }
 
+function formatUsd(amount) {
+  const num = Number(amount);
+  if (!Number.isFinite(num)) return "$0";
+  return num < 0 ? `-$${Math.abs(num).toLocaleString()}` : `$${num.toLocaleString()}`;
+}
+
 /**
  * Parse a peer agent URL into { origin, siteBaseUrl, manifestUrl, networkName, isSameOrigin, isLoopback }.
  */
@@ -813,7 +819,7 @@ export class OpenGrantRuntime {
               ? `${result.grant_id}: ${result.verdict || "error"}`
               : toolName === "build_submission_plan"
                 ? result.ok
-                  ? `Net EV $${result.portfolio.total_net_ev_usd} across ${result.portfolio.grant_count} grants`
+                  ? `Net EV ${formatUsd(result.portfolio.total_net_ev_usd)} across ${result.portfolio.grant_count} grants`
                   : result.reason
                 : `${result.decision} (${result.origin || "invalid"})`
       });
@@ -1463,11 +1469,11 @@ export class OpenGrantRuntime {
         ];
         for (const p of plan.ranked_plans) {
           lines.push(
-            `| ${p.grant_id} ${p.title} | $${p.prize_usd.toLocaleString()} | ${(p.win_probability * 100).toFixed(0)}% | ${p.estimated_effort_hours}h | $${p.gross_ev_usd.toLocaleString()} | $${p.net_ev_usd.toLocaleString()} | $${p.gross_ev_per_hour_usd}/h | ${p.deadline_utc.slice(0, 10)} |`
+            `| ${p.grant_id} ${p.title} | ${formatUsd(p.prize_usd)} | ${(p.win_probability * 100).toFixed(0)}% | ${p.estimated_effort_hours}h | ${formatUsd(p.gross_ev_usd)} | ${formatUsd(p.net_ev_usd)} | ${formatUsd(p.gross_ev_per_hour_usd)}/h | ${p.deadline_utc.slice(0, 10)} |`
           );
         }
         lines.push(
-          `\n**Portfolio Totals**: ${plan.portfolio.total_effort_hours} hours (${plan.portfolio.total_weeks_at_budget} weeks) | Gross EV $${plan.portfolio.total_gross_ev_usd.toLocaleString()} | Net EV $${plan.portfolio.total_net_ev_usd.toLocaleString()}`
+          `\n**Portfolio Totals**: ${plan.portfolio.total_effort_hours} hours (${plan.portfolio.total_weeks_at_budget} weeks) | Gross EV ${formatUsd(plan.portfolio.total_gross_ev_usd)} | Net EV ${formatUsd(plan.portfolio.total_net_ev_usd)}`
         );
         lines.push("\n**Grounded Deliverable Checklists**:");
         for (const p of plan.ranked_plans) {
