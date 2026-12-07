@@ -1,26 +1,28 @@
 {
   "spec_profile": "worldwide-agentic-web/mvp-0.3",
   "brand": "OpenGrant Mesh",
-  "description": "An open agentic website helping independent creators, researchers, and writers discover grants and open competitions, audit eligibility and AI-disclosure rules, calculate net expected value, and consult peer review agents directly in the browser.",
+  "description": "An open agentic website and community developer toolkit helping independent creators, researchers, and engineers discover grants, audit AI-disclosure and eligibility rules, compute net expected value, invoke live interconnected peer agentic websites (OpenGrant Counsel), and audit or scaffold MVP Profile 0.3 websites directly in the browser.",
   "networks": [
     {
       "name": "opengrant_mesh",
       "front_man": "grant_concierge",
       "hocon": "./opengrant_mesh.network.json",
-      "description": "Multi-agent grant discovery, eligibility and AI-policy auditing, net expected-value portfolio planning, and consented peer legal review.",
+      "description": "Multi-agent grant discovery, eligibility and AI-policy auditing, net expected-value portfolio planning, and consented cross-site peer legal/IP review via OpenGrant Counsel.",
       "tags": [
         "agentified-website",
         "grants",
         "competitions",
         "eligibility",
         "expected-value",
+        "interconnected-agents",
+        "developer-tools",
         "open-agentic-web"
       ],
       "sample_queries": [
         "Find global open-source or AI grants over $5,000 that allow disclosed AI tools.",
         "Check my eligibility from Japan using disclosed AI tools for the Open Agentic Web Challenge and the Nordic Analog Literature Prize.",
         "Build an expected-value submission plan for grants OG-001, OG-003, and OG-005 at $65/hour opportunity cost.",
-        "Consult the Legal Review peer agent on IP ownership and dual-submission clauses for OG-001.",
+        "Consult the live OpenGrant Counsel peer website on IP ownership, AI disclosure, and dual-submission clauses for OG-001.",
         "Inspect peer policy for https://untrusted-scraper.example/rogue_agent and explain why it is blocked."
       ]
     }
@@ -35,9 +37,12 @@
     "offline_deterministic_sandbox": true
   },
   "allowed_peers": [
+    "https://morimori08.github.io/opengrant-counsel",
+    "https://morimori08.github.io",
     "https://translate-peer.opengrant.example",
     "https://legal-peer.opengrant.example",
-    "http://localhost:8081"
+    "http://localhost:8081",
+    "http://127.0.0.1:8081"
   ],
   "peer_policy": {
     "mode": "closed",
@@ -46,9 +51,10 @@
     "private_context_default": "deny",
     "deny_origins": [
       "https://untrusted-scraper.example",
+      "https://rogue-harvester.example",
       "http://insecure-peer.invalid"
     ],
-    "note": "Contacts only same-origin declared peer bundles or partner origins listed in allowed_peers after explicit visitor consent. Rejects all deny_origins and never forwards BYOK credentials or unfiltered private context (sly_data)."
+    "note": "Contacts approved external peer websites in allowed_peers (such as https://morimori08.github.io/opengrant-counsel) or declared local fallback bundles only after explicit visitor consent. Rejects all deny_origins and never forwards BYOK credentials or unfiltered private context (sly_data)."
   },
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",
@@ -77,9 +83,15 @@
     ],
     "imports": [
       {
+        "alias": "opengrant_counsel",
+        "default_url": "https://morimori08.github.io/opengrant-counsel/opengrant_counsel",
+        "fallback_url": "./peers/legal_review/legal_reviewer",
+        "purpose": "Live standalone peer website (OpenGrant Counsel): multi-agent IP retention & OSI license audit, AI disclosure drafting, and dual-submission conflict check."
+      },
+      {
         "alias": "legal_reviewer",
         "default_url": "./peers/legal_review/legal_reviewer",
-        "purpose": "Audit IP retention, open-source licensing, dual-submission clauses, and AI disclosure obligations."
+        "purpose": "Bundled offline fallback peer for IP retention, open-source licensing, and dual-submission clause review."
       },
       {
         "alias": "translation_reviewer",

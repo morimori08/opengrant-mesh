@@ -1,5 +1,5 @@
 /**
- * OpenGrant Mesh — Portable Browser & Node.js Agentic Runtime
+ * OpenGrant Mesh — Portable Browser & Node.js Agentic Runtime + Community Agentify Kit
  * Conforms to Worldwide Agentic Web Minimum Viable Specification (MVP Profile 0.3).
  *
  * Pure ES Module with zero external dependencies: runs identically in modern
@@ -8,7 +8,13 @@
 
 export const SPEC_PROFILE = "worldwide-agentic-web/mvp-0.3";
 
+export const DEFAULT_LIVE_COUNSEL_PEER_URL =
+  "https://morimori08.github.io/opengrant-counsel/opengrant_counsel";
+export const DEFAULT_LOCAL_FALLBACK_PEER_URL =
+  "./peers/legal_review/legal_reviewer";
+
 const SENSITIVE_KEY_PATTERN = /(api[_-]?key|token|secret|password|auth|credential|cookie|bearer)/i;
+const HARDCODED_SECRET_VALUE_PATTERN = /\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{25,})\b/;
 
 const DEFAULT_EXECUTION_LIMITS = {
   max_depth: 4,
@@ -131,7 +137,6 @@ export function validateNetwork(network, manifestNetworkEntry = null) {
     }
   }
 
-  // Verify every downstream reference is either declared locally or a URL/relative peer path.
   for (const tool of network.tools) {
     if (!Array.isArray(tool.tools)) continue;
     for (const ref of tool.tools) {
@@ -201,7 +206,7 @@ export function parsePeerUrl(targetUrl, siteOrigin = "https://opengrant-mesh.loc
     return { ok: false, reason: `Malformed URL: '${targetUrl}'.` };
   }
 
-  const baseOriginObj = new URL(siteOrigin);
+  const baseOriginObj = new URL(siteOrigin.endsWith("/") ? siteOrigin : `${siteOrigin}/`);
   const hostname = parsed.hostname;
   const isLoopback = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
   const isSameOrigin = parsed.origin === baseOriginObj.origin;
@@ -265,8 +270,9 @@ export function evaluatePeerPolicy(targetUrl, manifest, siteOrigin = "https://op
   const denyOrigins = new Set((policy.deny_origins || []).map((o) => o.replace(/\/+$/, "")));
   const allowedPeers = new Set((manifest?.allowed_peers || []).map((o) => o.replace(/\/+$/, "")));
   const normalizedOrigin = parsed.origin.replace(/\/+$/, "");
+  const normalizedSiteBase = parsed.siteBaseUrl.replace(/\/+$/, "");
 
-  if (denyOrigins.has(normalizedOrigin)) {
+  if (denyOrigins.has(normalizedOrigin) || denyOrigins.has(normalizedSiteBase)) {
     return {
       allowed: false,
       decision: "DENIED_EXPLICIT_BLOCKLIST",
@@ -280,7 +286,9 @@ export function evaluatePeerPolicy(targetUrl, manifest, siteOrigin = "https://op
     };
   }
 
-  const declaredImports = (manifest?.linking?.imports || []).map((imp) => imp.default_url);
+  const declaredImports = (manifest?.linking?.imports || [])
+    .flatMap((imp) => [imp.default_url, imp.fallback_url])
+    .filter(Boolean);
   const isDeclaredSameOriginPeer =
     parsed.isSameOrigin &&
     declaredImports.some((impUrl) => {
@@ -288,7 +296,9 @@ export function evaluatePeerPolicy(targetUrl, manifest, siteOrigin = "https://op
       return p.ok && p.resolvedUrl === parsed.resolvedUrl;
     });
 
-  if (policy.mode === "closed" && !isDeclaredSameOriginPeer && !allowedPeers.has(normalizedOrigin)) {
+  const isAllowedPeer = allowedPeers.has(normalizedOrigin) || allowedPeers.has(normalizedSiteBase);
+
+  if (policy.mode === "closed" && !isDeclaredSameOriginPeer && !isAllowedPeer) {
     return {
       allowed: false,
       decision: "DENIED_CLOSED_POLICY",
@@ -315,7 +325,7 @@ export function evaluatePeerPolicy(targetUrl, manifest, siteOrigin = "https://op
     private_context_default: policy.private_context_default || "deny",
     reason: isDeclaredSameOriginPeer
       ? `Declared same-origin peer '${parsed.networkName}' permitted subject to explicit visitor consent.`
-      : `Origin '${parsed.origin}' is approved in allowed_peers; explicit visitor consent required prior to fetch.`
+      : `Peer '${normalizedSiteBase}' is approved in allowed_peers; explicit visitor consent required prior to fetch.`
   };
 }
 
@@ -337,6 +347,618 @@ export function filterPrivateContext(slyData = {}, allowedKeys = []) {
     }
   }
   return { forwarded, redactedKeys };
+}
+
+/**
+ * Community Developer Tool 1:
+ * 12-Point MVP Profile 0.3 Conformance Auditor (supports Live Remote URLs & Pasted Raw JSON).
+ */
+export async function runConformanceAudit({
+  targetUrl = "",
+  rawManifest = null,
+  rawNetwork = null,
+  rawWellKnown = null,
+  siteOrigin = "https://opengrant-mesh.local/",
+  fetchImpl = globalThis.fetch?.bind(globalThis)
+} = {}) {
+  const checks = [];
+  const pushCheck = (id, title, passed, detail) => {
+    checks.push({ id, title, status: passed ? "PASS" : "FAIL", passed: Boolean(passed), detail });
+  };
+
+  const isUrlMode = Boolean(targetUrl && String(targetUrl).trim());
+  let siteBaseUrl = null;
+  let manifestUrl = null;
+  let corsHeader = null;
+  let manifest = null;
+  let network = null;
+  let wellKnown = null;
+
+  if (isUrlMode) {
+    let resolvedBase;
+    try {
+      let cleanTarget = String(targetUrl).trim();
+      if (cleanTarget.endsWith("/agent-manifest.json")) {
+        cleanTarget = cleanTarget.slice(0, -"/agent-manifest.json".length) + "/";
+      } else if (!cleanTarget.endsWith("/") && !cleanTarget.endsWith(".json")) {
+        cleanTarget = `${cleanTarget}/`;
+      }
+      resolvedBase = new URL(cleanTarget, siteOrigin.endsWith("/") ? siteOrigin : `${siteOrigin}/`);
+      siteBaseUrl = resolvedBase.href;
+      manifestUrl = new URL("agent-manifest.json", siteBaseUrl).href;
+    } catch (err) {
+      pushCheck("C01_HTTPS_TRANSPORT", "HTTPS Transport Security", false, `Malformed site URL: ${err.message}`);
+    }
+
+    if (resolvedBase) {
+      const host = resolvedBase.hostname;
+      const isLoopback = host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+      const httpsOk = resolvedBase.protocol === "https:" || (resolvedBase.protocol === "http:" && isLoopback);
+      pushCheck(
+        "C01_HTTPS_TRANSPORT",
+        "HTTPS Transport Security",
+        httpsOk,
+        httpsOk
+          ? `Origin uses secure transport (${resolvedBase.origin}).`
+          : `Insecure protocol '${resolvedBase.protocol}'; MVP Profile 0.3 requires HTTPS.`
+      );
+
+      // Fetch agent-manifest.json
+      try {
+        const mRes = await fetchImpl(manifestUrl, { credentials: "omit" });
+        corsHeader = mRes.headers?.get?.("access-control-allow-origin") || null;
+        if (!mRes.ok) {
+          pushCheck("C02_MANIFEST_SCHEMA", "Public agent-manifest.json Schema", false, `HTTP ${mRes.status} at ${manifestUrl}`);
+        } else {
+          manifest = await mRes.json();
+          const mv = validateManifest(manifest);
+          pushCheck(
+            "C02_MANIFEST_SCHEMA",
+            "Public agent-manifest.json Schema",
+            mv.valid,
+            mv.valid
+              ? `HTTP 200 & schema valid at ${manifestUrl}`
+              : `Manifest schema errors: ${mv.errors.join("; ")}`
+          );
+        }
+      } catch (err) {
+        pushCheck("C02_MANIFEST_SCHEMA", "Public agent-manifest.json Schema", false, `Fetch error: ${err.message}`);
+      }
+
+      // Check CORS header
+      const isSameLocalOrigin =
+        siteOrigin && resolvedBase.origin === new URL(siteOrigin.endsWith("/") ? siteOrigin : `${siteOrigin}/`).origin;
+      const corsOk = Boolean(corsHeader && (corsHeader === "*" || corsHeader.startsWith("http"))) || Boolean(isSameLocalOrigin && manifest);
+      pushCheck(
+        "C03_CORS_HEADER",
+        "Cross-Origin Resource Sharing (CORS)",
+        corsOk,
+        corsHeader
+          ? `Access-Control-Allow-Origin: ${corsHeader}`
+          : isSameLocalOrigin && manifest
+            ? "Same-origin local bundle reachable; deploy with _headers or GitHub Pages for Access-Control-Allow-Origin: *."
+            : "Missing Access-Control-Allow-Origin response header on agent-manifest.json."
+      );
+
+      // Fetch .well-known/nsdeploy-agent.json
+      const wkUrl = new URL(".well-known/nsdeploy-agent.json", siteBaseUrl).href;
+      try {
+        const wkRes = await fetchImpl(wkUrl, { credentials: "omit" });
+        if (wkRes.ok) {
+          wellKnown = await wkRes.json();
+        }
+      } catch {
+        wellKnown = null;
+      }
+
+      // Fetch primary *.network.json
+      if (manifest?.networks?.[0]?.hocon) {
+        const netUrl = new URL(manifest.networks[0].hocon, siteBaseUrl).href;
+        try {
+          const nRes = await fetchImpl(netUrl, { credentials: "omit" });
+          if (nRes.ok) {
+            network = await nRes.json();
+          }
+        } catch {
+          network = null;
+        }
+      }
+    }
+  } else {
+    // Raw JSON Audit Mode
+    pushCheck(
+      "C01_HTTPS_TRANSPORT",
+      "HTTPS Transport Security",
+      true,
+      "Static JSON audit mode (deploy static bundle over HTTPS such as GitHub Pages or Netlify)."
+    );
+    try {
+      manifest = typeof rawManifest === "string" ? JSON.parse(rawManifest) : rawManifest;
+      const mv = validateManifest(manifest);
+      pushCheck(
+        "C02_MANIFEST_SCHEMA",
+        "Public agent-manifest.json Schema",
+        mv.valid,
+        mv.valid ? "Manifest JSON parsed and schema-valid." : `Schema errors: ${mv.errors.join("; ")}`
+      );
+    } catch (err) {
+      pushCheck("C02_MANIFEST_SCHEMA", "Public agent-manifest.json Schema", false, `Invalid manifest JSON: ${err.message}`);
+    }
+
+    const staticCorsDeclared = Boolean(manifest?.deployment?.mode === "static" || manifest?.spec_profile === SPEC_PROFILE);
+    pushCheck(
+      "C03_CORS_HEADER",
+      "Cross-Origin Resource Sharing (CORS)",
+      staticCorsDeclared,
+      staticCorsDeclared
+        ? "Static open-web deployment declared; include _headers (Access-Control-Allow-Origin: *) or host on GitHub Pages."
+        : "Manifest missing static CORS deployment metadata."
+    );
+
+    if (rawWellKnown) {
+      try {
+        wellKnown = typeof rawWellKnown === "string" ? JSON.parse(rawWellKnown) : rawWellKnown;
+      } catch {
+        wellKnown = null;
+      }
+    }
+    if (rawNetwork) {
+      try {
+        network = typeof rawNetwork === "string" ? JSON.parse(rawNetwork) : rawNetwork;
+      } catch {
+        network = null;
+      }
+    }
+  }
+
+  // Ensure C01..C03 exist even if URL parsing failed early
+  while (checks.length < 3) {
+    const idx = checks.length + 1;
+    pushCheck(`C0${idx}_SKIPPED`, `Prerequisite Check ${idx}`, false, "Skipped due to invalid target URL.");
+  }
+
+  // C04: Spec Profile & Brand Metadata
+  const c04Ok =
+    manifest?.spec_profile === SPEC_PROFILE &&
+    typeof manifest?.brand === "string" &&
+    manifest.brand.trim().length > 0 &&
+    typeof manifest?.description === "string" &&
+    manifest.description.trim().length > 0;
+  pushCheck(
+    "C04_SPEC_PROFILE",
+    "MVP Profile 0.3 Identifier & Brand",
+    c04Ok,
+    c04Ok
+      ? `spec_profile='${manifest.spec_profile}' · brand='${manifest.brand}'`
+      : `Expected spec_profile='${SPEC_PROFILE}' with non-empty brand and description.`
+  );
+
+  // C05: .well-known / agent_mcp Discovery Metadata
+  const primaryNet = manifest?.networks?.[0] || null;
+  const wkOk = wellKnown
+    ? wellKnown.protocol === "nsdeploy-agent-mcp/v1" &&
+      wellKnown.front_man === primaryNet?.front_man &&
+      typeof wellKnown.manifest === "string"
+    : !isUrlMode &&
+      manifest?.agent_mcp?.protocol === "nsdeploy-agent-mcp/v1" &&
+      manifest?.agent_mcp?.front_man === primaryNet?.front_man;
+  pushCheck(
+    "C05_WELL_KNOWN_DISCOVERY",
+    ".well-known/nsdeploy-agent.json Discovery",
+    Boolean(wkOk),
+    wellKnown && wkOk
+      ? `Verified .well-known/nsdeploy-agent.json -> network='${wellKnown.network}', front_man='${wellKnown.front_man}'`
+      : wkOk
+        ? "Verified agent_mcp discovery descriptor in manifest JSON."
+        : "Missing or mismatched .well-known/nsdeploy-agent.json discovery pointer."
+  );
+
+  // C06: Network Graph Resolution & Metadata
+  const c06Ok = Boolean(
+    network &&
+      typeof network === "object" &&
+      typeof network?.metadata?.description === "string" &&
+      network.metadata.description.trim().length > 0
+  );
+  pushCheck(
+    "C06_NETWORK_RESOLVED",
+    "Resolved Network Graph & Metadata",
+    c06Ok,
+    c06Ok
+      ? `Resolved '${primaryNet?.hocon}' (${network.tools?.length || 0} nodes).`
+      : "Failed to load primary *.network.json or missing metadata.description."
+  );
+
+  // C07: Front-Man Instruction Agent & Commondefs Expansion
+  let c07Ok = false;
+  let c07Detail = "Network unavailable.";
+  if (network && primaryNet?.front_man) {
+    const resolved = resolveCommondefs(network);
+    const front = (resolved.tools || []).find((t) => t.name === primaryNet.front_man);
+    const replacementKeys = Object.keys(network?.commondefs?.replacement_strings || {});
+    const hasUnexpanded =
+      front &&
+      typeof front.instructions === "string" &&
+      replacementKeys.some((k) => front.instructions.includes(`{${k}}`));
+    c07Ok = Boolean(front && front.kind !== "site_action" && typeof front.instructions === "string" && front.instructions.trim() && !hasUnexpanded);
+    c07Detail = c07Ok
+      ? `front_man '${primaryNet.front_man}' verified with clean commondefs expansion.`
+      : `front_man '${primaryNet.front_man}' missing instructions or has unexpanded commondefs.`;
+  }
+  pushCheck("C07_FRONT_MAN_LLM", "Front-Man Orchestrator & Commondefs", c07Ok, c07Detail);
+
+  // C08: Data-Only Portable Graph Safety (No Executable Fields)
+  const netVal = network ? validateNetwork(network, primaryNet) : { valid: false, errors: ["No network loaded."] };
+  pushCheck(
+    "C08_DATA_ONLY_GRAPH",
+    "Portable Data-Only Graph (Zero Code/Eval)",
+    netVal.valid,
+    netVal.valid
+      ? "Zero executable properties (code/eval/class); all internal agent/tool references valid."
+      : `Graph validation failed: ${netVal.errors.join("; ")}`
+  );
+
+  // C09: Bounded Execution Budgets
+  const stepsOk = typeof network?.max_steps === "number" && network.max_steps >= 1 && network.max_steps <= 50;
+  pushCheck(
+    "C09_EXECUTION_LIMITS",
+    "Bounded Step & Recursion Budgets",
+    stepsOk,
+    stepsOk
+      ? `max_steps=${network.max_steps}, max_depth=${network?.execution_limits?.max_depth ?? DEFAULT_EXECUTION_LIMITS.max_depth}`
+      : "Network should declare numeric max_steps between 1 and 50."
+  );
+
+  // C10: Fail-Closed Peer Governance & Visitor Consent
+  const pp = manifest?.peer_policy;
+  const c10Ok = Boolean(
+    pp &&
+      ["closed", "open"].includes(pp.mode) &&
+      pp.require_visitor_consent === true &&
+      Array.isArray(pp.deny_origins) &&
+      Array.isArray(manifest?.allowed_peers)
+  );
+  pushCheck(
+    "C10_PEER_POLICY_CONSENT",
+    "Fail-Closed Peer Policy & Visitor Consent",
+    c10Ok,
+    c10Ok
+      ? `mode='${pp.mode}', require_visitor_consent=true, allowed_peers=${manifest.allowed_peers.length}, deny_origins=${pp.deny_origins.length}`
+      : "Manifest must configure peer_policy with mode, require_visitor_consent: true, deny_origins, and allowed_peers."
+  );
+
+  // C11: Private Context (sly_data) Deny-by-Default Boundary
+  const frontTool = (network?.tools || []).find((t) => t.name === primaryNet?.front_man);
+  const c11Ok = Boolean(
+    manifest?.peer_policy?.private_context_default === "deny" ||
+      Array.isArray(frontTool?.allow?.to_downstream?.sly_data)
+  );
+  pushCheck(
+    "C11_PRIVATE_CONTEXT",
+    "Private Context (sly_data) Isolation",
+    c11Ok,
+    c11Ok
+      ? "sly_data is deny-by-default across agent and peer boundaries."
+      : "Missing private_context_default='deny' or explicit sly_data allowlist boundary."
+  );
+
+  // C12: BYOK Router HTTPS & Zero Hardcoded Secrets in Public Artifacts
+  const routerUrl = String(manifest?.llm_router?.base_url || "");
+  const serializedArtifacts = JSON.stringify({ manifest, network });
+  const hasLeakedSecret =
+    HARDCODED_SECRET_VALUE_PATTERN.test(serializedArtifacts) ||
+    /"api[_-]?key"\s*:\s*"[^"]{8,}"/i.test(serializedArtifacts);
+  const c12Ok = routerUrl.startsWith("https://") && !hasLeakedSecret;
+  pushCheck(
+    "C12_BYOK_SAFETY",
+    "Pluggable HTTPS Router & Zero Leaked Keys",
+    c12Ok,
+    c12Ok
+      ? `llm_router='${routerUrl}' over HTTPS; zero hardcoded API secrets detected.`
+      : hasLeakedSecret
+        ? "SECURITY FAIL: Hardcoded API secret detected in public JSON artifacts!"
+        : "llm_router.base_url must use https://."
+  );
+
+  const passedCount = checks.filter((c) => c.passed).length;
+  const maxScore = 12;
+  const conformant = passedCount === maxScore;
+  const brandLabel = manifest?.brand || "Target Site";
+  const grade = conformant
+    ? "GOLD · MVP 0.3 CONFORMANT"
+    : passedCount >= 10
+      ? "SILVER · NEAR CONFORMANT"
+      : "NON-CONFORMANT";
+
+  const badgeColor = conformant ? "163832" : passedCount >= 10 ? "9a5508" : "991b1b";
+  const badgeMarkdown = `![Worldwide Agentic Web MVP 0.3: ${passedCount}/${maxScore}](https://img.shields.io/badge/Agentic_Web_MVP_0.3-${passedCount}%2F${maxScore}_${conformant ? "PASS" : "AUDIT"}-${badgeColor})`;
+
+  const ts = new Date().toISOString();
+  const reportLines = [
+    `# Worldwide Agentic Web (MVP Profile 0.3) — Conformance Audit Report`,
+    ``,
+    `- **Audited Brand**: ${brandLabel}`,
+    `- **Target**: ${siteBaseUrl || "Pasted Static JSON Artifacts"}`,
+    `- **Score**: **${passedCount} / ${maxScore}** (${grade})`,
+    `- **Timestamp (UTC)**: ${ts}`,
+    `- **Badge**: ${badgeMarkdown}`,
+    ``,
+    `| # | Check | Status | Detail |`,
+    `| --- | --- | --- | --- |`,
+    ...checks.map((c) => `| \`${c.id}\` | ${c.title} | **${c.status}** | ${c.detail} |`)
+  ];
+
+  return {
+    ok: true,
+    conformant,
+    score: passedCount,
+    max_score: maxScore,
+    grade,
+    brand: brandLabel,
+    audited_target: siteBaseUrl || "raw-json",
+    timestamp: ts,
+    badge_markdown: badgeMarkdown,
+    report_markdown: reportLines.join("\n"),
+    checks
+  };
+}
+
+function slugifyIdentifier(raw, fallback = "starter_agent") {
+  const cleaned = String(raw || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return cleaned || fallback;
+}
+
+/**
+ * Community Developer Tool 2:
+ * 1-Click Agentic Manifest & Network Scaffolding Generator (MVP Profile 0.3).
+ */
+export function generateAgenticScaffold(spec = {}) {
+  const brand = String(spec.brand || "Acme Open Agentic Site").trim();
+  const siteUrl = String(spec.siteUrl || "https://example.github.io/my-agentic-site/").trim();
+  const networkName = slugifyIdentifier(spec.networkName || brand, "site_agent_network");
+  const frontMan = slugifyIdentifier(spec.frontMan || `${networkName}_concierge`, "site_concierge");
+  const description = String(
+    spec.description ||
+      `Static open agentic website for ${brand}, running grounded browser actions and BYOK inference under MVP Profile 0.3.`
+  ).trim();
+  const routerBaseUrl = String(spec.routerBaseUrl || "https://api.otari.ai/api/v1").trim();
+  const defaultModel = String(spec.defaultModel || "meta-llama/llama-3.3-70b-instruct").trim();
+
+  const rawCaps = Array.isArray(spec.capabilities)
+    ? spec.capabilities
+    : String(spec.capabilities || "search_records, verify_eligibility, build_action_plan")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+  const capabilities = (rawCaps.length > 0 ? rawCaps : ["search_records"]).map((c, idx) =>
+    slugifyIdentifier(c, `site_action_${idx + 1}`)
+  );
+  const uniqueCaps = [...new Set(capabilities)];
+
+  const allowedPeer = String(spec.allowedPeer || "https://morimori08.github.io/opengrant-counsel").trim();
+  const allowedPeers = allowedPeer ? [allowedPeer.replace(/\/+$/, "")] : [];
+  const peerNetworkUrl = allowedPeer
+    ? `${allowedPeer.replace(/\/+$/, "")}/opengrant_counsel`
+    : null;
+
+  const specialistAgents = uniqueCaps.map((capName) => ({
+    agentName: `${capName}_specialist`,
+    actionName: capName
+  }));
+
+  const manifest = {
+    spec_profile: SPEC_PROFILE,
+    brand,
+    description,
+    networks: [
+      {
+        name: networkName,
+        front_man: frontMan,
+        hocon: `./${networkName}.network.json`,
+        description: `Portable multi-agent network for ${brand}.`,
+        tags: ["agentified-website", "open-agentic-web", "mvp-0.3"],
+        sample_queries: uniqueCaps.map(
+          (cap) => `Run ${cap.replaceAll("_", " ")} on ${brand} and summarize grounded results.`
+        )
+      }
+    ],
+    llm_router: {
+      base_url: routerBaseUrl,
+      mock: false,
+      byok_router: routerBaseUrl,
+      supported_protocols: ["openai-chat-completions-v1"],
+      offline_deterministic_sandbox: true
+    },
+    allowed_peers: allowedPeers,
+    peer_policy: {
+      mode: "closed",
+      require_visitor_consent: true,
+      consent_scope: "session-origin",
+      private_context_default: "deny",
+      deny_origins: ["https://untrusted-scraper.example"],
+      note: "Contacts only origins listed in allowed_peers after explicit visitor approval; strips private sly_data and never shares BYOK keys."
+    },
+    agent_mcp: {
+      protocol: "nsdeploy-agent-mcp/v1",
+      network: networkName,
+      front_man: frontMan,
+      available: false,
+      reason: "Static open-web bundle; grounded capabilities execute locally in the visitor's browser."
+    },
+    linking: {
+      protocol: "nsdeploy-link/v1",
+      exports: [
+        {
+          network: networkName,
+          front_man: frontMan,
+          aliases: [networkName, frontMan],
+          url: networkName
+        }
+      ],
+      imports: peerNetworkUrl
+        ? [
+            {
+              alias: "opengrant_counsel",
+              default_url: peerNetworkUrl,
+              purpose: "Consented peer compliance and IP clause consultation."
+            }
+          ]
+        : [],
+      link_updates: { mode: "browser-local" }
+    },
+    deployment: {
+      mode: "static",
+      self_contained_runtime: true,
+      browser_mock: false,
+      direct_byok: true,
+      direct_mcp_requires_cors: true,
+      public_mcp_facade: false
+    },
+    actions: {
+      version: 1,
+      module: "./runtime/agent-runtime.js",
+      agentTools: uniqueCaps
+    }
+  };
+
+  const tools = [
+    {
+      name: frontMan,
+      role: "front_man",
+      function: {
+        description: `Public front agent for ${brand}. Coordinates specialist sub-agents and consented peers.`,
+        parameters: {
+          type: "object",
+          properties: {
+            request: { type: "string", description: "Visitor request." }
+          },
+          required: ["request"]
+        }
+      },
+      instructions:
+        "You are the front agent for {site_name}. Delegate tasks to your specialist sub-agents and synthesize grounded outputs accurately. {grounding_rules} {privacy_rules}",
+      allow: {
+        to_downstream: { sly_data: [] },
+        from_downstream: { sly_data: [] }
+      },
+      tools: [
+        ...specialistAgents.map((s) => s.agentName),
+        ...(peerNetworkUrl ? [peerNetworkUrl] : [])
+      ]
+    },
+    ...specialistAgents.map((s) => ({
+      name: s.agentName,
+      role: "sub_agent",
+      function: {
+        description: `Specialist agent executing grounded site action '${s.actionName}'.`,
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "Structured query input." }
+          }
+        }
+      },
+      instructions: `You are ${s.agentName} for {site_name}. Invoke \`${s.actionName}\` and report grounded facts verbatim. {grounding_rules}`,
+      allow: {
+        to_downstream: { sly_data: [] },
+        from_downstream: { sly_data: [] }
+      },
+      tools: [s.actionName]
+    })),
+    ...uniqueCaps.map((capName) => ({
+      name: capName,
+      kind: "site_action",
+      effect: "read",
+      function: {
+        description: `Grounded browser site action: ${capName.replaceAll("_", " ")}.`,
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "Filter or lookup query." }
+          }
+        }
+      }
+    }))
+  ];
+
+  const network = {
+    metadata: {
+      name: networkName,
+      version: "0.3.0",
+      spec_profile: SPEC_PROFILE,
+      license: "MIT",
+      description: `Portable Neuro SAN-compatible multi-agent network for ${brand} (${siteUrl}).`
+    },
+    llm_config: {
+      model_name: defaultModel,
+      temperature: 0.1,
+      max_tokens: 1200
+    },
+    max_steps: 8,
+    execution_limits: { ...DEFAULT_EXECUTION_LIMITS },
+    commondefs: {
+      replacement_strings: {
+        site_name: brand,
+        grounding_rules:
+          "Base every factual claim strictly on local site_action tool outputs or verified peer responses; never invent records.",
+        privacy_rules:
+          "Private context (sly_data) is deny-by-default across boundaries; never expose visitor API keys."
+      }
+    },
+    tools
+  };
+
+  const wellKnown = {
+    protocol: "nsdeploy-agent-mcp/v1",
+    spec_profile: SPEC_PROFILE,
+    manifest: "../agent-manifest.json",
+    network: networkName,
+    front_man: frontMan,
+    available: false,
+    reason: "Static open-web bundle; discover full multi-agent network via ../agent-manifest.json."
+  };
+
+  const links = {
+    version: 1,
+    networks: {
+      [networkName]: peerNetworkUrl ? { opengrant_counsel: peerNetworkUrl } : {}
+    }
+  };
+
+  const headersText = [
+    "/*",
+    "  Access-Control-Allow-Origin: *",
+    "  Access-Control-Allow-Methods: GET, HEAD, OPTIONS",
+    "  Access-Control-Allow-Headers: Content-Type, Accept",
+    "  X-Content-Type-Options: nosniff",
+    ""
+  ].join("\n");
+
+  const networkFilename = `${networkName}.network.json`;
+  return {
+    ok: true,
+    brand,
+    site_url: siteUrl,
+    network_name: networkName,
+    front_man: frontMan,
+    network_filename: networkFilename,
+    manifest,
+    network,
+    wellKnown,
+    links,
+    headersText,
+    files: {
+      "agent-manifest.json": JSON.stringify(manifest, null, 2),
+      [networkFilename]: JSON.stringify(network, null, 2),
+      ".well-known/nsdeploy-agent.json": JSON.stringify(wellKnown, null, 2),
+      "links.json": JSON.stringify(links, null, 2),
+      "_headers": headersText
+    }
+  };
 }
 
 /**
@@ -471,7 +1093,6 @@ export function checkEligibility(catalog, params = {}) {
   const blockers = [];
   const conditions = [];
 
-  // 1. Region check
   const allowedLower = (grant.eligibility.regions_allowed || []).map((r) => r.toLowerCase());
   const excludedLower = (grant.eligibility.regions_excluded || []).map((r) => r.toLowerCase());
   const regionLower = applicantRegion.toLowerCase();
@@ -493,7 +1114,6 @@ export function checkEligibility(catalog, params = {}) {
     });
   }
 
-  // 2. Student status check
   if (grant.eligibility.student_only && !isStudent) {
     const msg = "Grant is restricted exclusively to currently enrolled university students.";
     checks.push({ rule: "student_only", status: "FAIL", detail: msg });
@@ -508,7 +1128,6 @@ export function checkEligibility(catalog, params = {}) {
     });
   }
 
-  // 3. AI policy check
   if (usesAi) {
     if (grant.ai_policy === "prohibited") {
       const msg = `Generative AI is strictly prohibited: ${grant.ai_policy_detail}`;
@@ -541,7 +1160,6 @@ export function checkEligibility(catalog, params = {}) {
     checks.push({ rule: "ai_policy", status: "PASS", detail: "Applicant is not using generative AI tools." });
   }
 
-  // 4. Dual submission check
   if (wantsDualSubmission && !grant.dual_submission_allowed) {
     const msg = "Simultaneous/dual submission to competing contests is disallowed for this grant.";
     checks.push({ rule: "dual_submission", status: "FAIL", detail: msg });
@@ -723,7 +1341,7 @@ export class OpenGrantRuntime {
       });
 
     this.llmConfig = {
-      mode: "sandbox", // "sandbox" | "byok"
+      mode: "sandbox",
       baseUrl: manifest.llm_router?.byok_router || manifest.llm_router?.base_url || "https://api.otari.ai/api/v1",
       model: this.network.llm_config?.model_name || "meta-llama/llama-3.3-70b-instruct",
       apiKey: "",
@@ -832,6 +1450,7 @@ export class OpenGrantRuntime {
    */
   async invokePeerNetwork({
     targetUrl,
+    fallbackUrl = null,
     request,
     purpose = "Consult peer agent network",
     slyData = {},
@@ -878,17 +1497,15 @@ export class OpenGrantRuntime {
       };
     }
 
-    if (activeStack.has(policyEval.target_url)) {
+    if (activeStack.has(policyEval.target_url) || activeStack.has(policyEval.network_name)) {
       return {
         status: "failed",
         reason: `Composition cycle prevented for peer network '${policyEval.target_url}'.`
       };
     }
 
-    // Filter private context (deny-by-default; never leak BYOK key)
     const { forwarded, redactedKeys } = filterPrivateContext(slyData, allowedSlyKeys);
 
-    // Visitor consent gate (MVP 0.3 Section 3.2 Step 4 & Section 5)
     const consentPayload = {
       origin: policyEval.origin,
       targetUrl: policyEval.target_url,
@@ -932,7 +1549,6 @@ export class OpenGrantRuntime {
       };
     }
 
-    // Fetch peer manifest WITHOUT caller credentials or BYOK API key
     state.remoteCalls += 1;
     let peerManifest;
     try {
@@ -942,6 +1558,25 @@ export class OpenGrantRuntime {
         headers: {}
       });
     } catch (err) {
+      if (fallbackUrl) {
+        this._emit(state, {
+          type: "peer_fallback",
+          failed_url: policyEval.manifest_url,
+          fallback_url: fallbackUrl,
+          reason: err.message
+        });
+        return this.invokePeerNetwork({
+          targetUrl: fallbackUrl,
+          fallbackUrl: null,
+          request,
+          purpose: `${purpose} (offline local fallback)`,
+          slyData,
+          allowedSlyKeys,
+          depth,
+          activeStack,
+          runState: state
+        });
+      }
       return {
         status: "failed",
         origin: policyEval.origin,
@@ -958,7 +1593,6 @@ export class OpenGrantRuntime {
       };
     }
 
-    // Exact network name match required (MVP 0.3 Section 3.2 Step 5)
     const matchedNet = peerManifest.networks.find((n) => n.name === policyEval.network_name);
     if (!matchedNet) {
       return {
@@ -968,7 +1602,6 @@ export class OpenGrantRuntime {
       };
     }
 
-    // Resolve peer hocon relative to peer site base
     const peerNetworkUrl = new URL(matchedNet.hocon, policyEval.site_base_url).href;
     let peerNetwork;
     try {
@@ -997,16 +1630,16 @@ export class OpenGrantRuntime {
     const resolvedPeerNetwork = resolveCommondefs(peerNetwork);
     const peerFrontAgent = resolvedPeerNetwork.tools.find((t) => t.name === matchedNet.front_man);
 
-    // Execute peer front agent locally using caller's active router (peer cannot override router or access key)
     state.agentInvocations += 1;
     const callerRouterBefore = this.llmConfig.baseUrl;
-    const answer = this._runLocalPeerFrontAgent(peerFrontAgent, request, forwarded);
+    const answer = this._runLocalPeerFrontAgent(peerFrontAgent, request, forwarded, resolvedPeerNetwork, peerManifest);
 
     this._emit(state, {
       type: "peer_result",
       peer_brand: peerManifest.brand,
       peer_network: matchedNet.name,
       peer_front_man: matchedNet.front_man,
+      manifest_url: policyEval.manifest_url,
       caller_router_preserved: this.llmConfig.baseUrl === callerRouterBefore,
       api_key_shared_with_peer: false,
       forwarded_sly_keys: Object.keys(forwarded),
@@ -1019,6 +1652,7 @@ export class OpenGrantRuntime {
       peer_network: matchedNet.name,
       peer_front_man: matchedNet.front_man,
       origin: policyEval.origin,
+      manifest_url: policyEval.manifest_url,
       caller_router_preserved: this.llmConfig.baseUrl === callerRouterBefore,
       api_key_shared_with_peer: false,
       forwarded_sly_keys: Object.keys(forwarded),
@@ -1027,31 +1661,46 @@ export class OpenGrantRuntime {
     };
   }
 
-  _runLocalPeerFrontAgent(peerFrontAgent, request, forwardedSlyData) {
+  _runLocalPeerFrontAgent(peerFrontAgent, request, forwardedSlyData, resolvedPeerNetwork = null, peerManifest = null) {
     const text = String(request || "");
     const idMatches = text.match(/OG-\d{3}/gi) || [];
     const referencedGrants = [...new Set(idMatches.map((x) => x.toUpperCase()))]
       .map((id) => this.catalog.grants.find((g) => g.id === id))
       .filter(Boolean);
 
+    const subAgents = (resolvedPeerNetwork?.tools || [])
+      .filter((t) => t.role === "sub_agent")
+      .map((t) => t.name);
+
     const lines = [];
-    lines.push(`[Peer Agent: ${peerFrontAgent.name}] IP, Licensing & Dual-Submission Review`);
+    const headerBrand = peerManifest?.brand ? `${peerManifest.brand} · ` : "";
+    lines.push(`[Peer Agent: ${headerBrand}${peerFrontAgent.name}] IP, Licensing & AI-Disclosure Counsel`);
+    if (subAgents.length > 0) {
+      lines.push(`- **Loaded Peer Specialist Graph**: \`${[peerFrontAgent.name, ...subAgents].join(" → ")}\``);
+    }
 
     if (referencedGrants.length > 0) {
       for (const g of referencedGrants) {
         const ipNote =
           g.ip_ownership === "creator_retains"
-            ? "Creator retains full copyright/IP ownership."
+            ? "Creator retains 100% copyright/IP ownership (MIT / Apache-2.0 / ARR compatible; organizer gets showcase display license only)."
             : g.ip_ownership === "open_source_required"
-              ? "Requires OSI-approved open-source release (e.g., MIT/Apache-2.0); verify all dependencies are license-compatible."
-              : "Organizer takes a non-exclusive publication license; creator keeps underlying rights.";
+              ? "Requires OSI-approved open-source release (MIT/Apache-2.0/MPL-2.0); verify all dependencies are license-compatible."
+              : "Organizer takes a non-exclusive publication license; creator keeps underlying book/adaptation rights.";
         const dualNote = g.dual_submission_allowed
-          ? "Dual submission permitted alongside other grants."
-          : "Exclusive entry required — do not submit identical work to another active competition simultaneously.";
-        lines.push(`- ${g.id} (${g.title}):`);
-        lines.push(`  • IP model (${g.ip_ownership}): ${ipNote}`);
+          ? "Dual submission permitted alongside other grants with milestone demarcation."
+          : "Exclusive entry required — do not submit identical artifact to another active competition simultaneously.";
+        const disclosureDraft =
+          g.ai_policy === "human_voice_required"
+            ? "Draft Attestation: 'AI coding & BYOK router tools were used; the <2-minute walkthrough video is narrated 100% in the creator's natural human voice.'"
+            : g.ai_policy === "prohibited"
+              ? "WARNING: Strict Zero-AI rule — do not submit AI-assisted work."
+              : "Draft Attestation: 'AI tools assisted ideation and verification; all final deliverables and claims are author-verified.'";
+        lines.push(`- **${g.id} (${g.title})**:`);
+        lines.push(`  • IP model (\`${g.ip_ownership}\`): ${ipNote}`);
         lines.push(`  • Dual submission: ${dualNote}`);
-        lines.push(`  • AI clause (${g.ai_policy}): ${g.ai_policy_detail}`);
+        lines.push(`  • AI clause (\`${g.ai_policy}\`): ${g.ai_policy_detail}`);
+        lines.push(`  • ${disclosureDraft}`);
       }
     } else {
       lines.push("- creator_retains: Full creator ownership; confirm promotional screenshot/demo showcase license terms.");
@@ -1132,7 +1781,7 @@ export class OpenGrantRuntime {
       type: "function",
       function: {
         name: "invoke_peer_agent",
-        description: "Invoke an approved peer agent network (such as ./peers/legal_review/legal_reviewer) after explicit visitor consent.",
+        description: `Invoke an approved peer agentic website (such as ${DEFAULT_LIVE_COUNSEL_PEER_URL} or ${DEFAULT_LOCAL_FALLBACK_PEER_URL}) after explicit visitor consent.`,
         parameters: {
           type: "object",
           properties: {
@@ -1166,7 +1815,6 @@ export class OpenGrantRuntime {
 
       let payload;
       try {
-        // Key is sent ONLY to the caller-selected LLM router, never stored in trace or peer calls.
         const response = await this.fetchImpl(endpoint, {
           method: "POST",
           headers: {
@@ -1236,6 +1884,8 @@ export class OpenGrantRuntime {
         if (fnName === "invoke_peer_agent") {
           toolOut = await this.invokePeerNetwork({
             targetUrl: args.target_url,
+            fallbackUrl:
+              args.target_url === DEFAULT_LIVE_COUNSEL_PEER_URL ? DEFAULT_LOCAL_FALLBACK_PEER_URL : null,
             request: args.request,
             purpose: args.purpose || "Consult peer agent network",
             slyData: options.slyData || {},
@@ -1297,7 +1947,6 @@ export class OpenGrantRuntime {
       ...(options.applicantProfile || {})
     };
 
-    // Extract any explicit OG-### IDs or grant title matches
     const explicitIds = [...new Set((q.match(/OG-\d{3}/gi) || []).map((id) => id.toUpperCase()))];
     for (const g of this.catalog.grants) {
       if (qLower.includes(g.title.toLowerCase()) && !explicitIds.includes(g.id)) {
@@ -1305,7 +1954,6 @@ export class OpenGrantRuntime {
       }
     }
 
-    // Extract URL if present
     const urlMatch = q.match(/(https?:\/\/[^\s,)]+|\.\/peers\/[^\s,)]+)/i);
 
     const sections = [];
@@ -1340,19 +1988,31 @@ export class OpenGrantRuntime {
       );
     }
 
-    // Route 2: Peer Legal & IP review invocation
+    // Route 2: Cross-Site Peer Legal & IP Counsel Invocation (Live OpenGrant Counsel + Offline Fallback)
     if (
-      qLower.includes("peer") &&
-      (qLower.includes("legal") || qLower.includes("ip ") || qLower.includes("dual-submission") || qLower.includes("clause") || qLower.includes("consult"))
+      (qLower.includes("peer") || qLower.includes("opengrant counsel") || qLower.includes("counsel")) &&
+      (qLower.includes("legal") ||
+        qLower.includes("ip ") ||
+        qLower.includes("ip,") ||
+        qLower.includes("dual-submission") ||
+        qLower.includes("disclosure") ||
+        qLower.includes("clause") ||
+        qLower.includes("consult"))
     ) {
       runState.steps += 1;
-      const peerUrl = urlMatch ? urlMatch[1] : "./peers/legal_review/legal_reviewer";
+      const counselImport = (this.manifest?.linking?.imports || []).find((i) => i.alias === "opengrant_counsel");
+      const defaultPrimaryPeer = counselImport?.default_url || DEFAULT_LIVE_COUNSEL_PEER_URL;
+      const defaultFallbackPeer = counselImport?.fallback_url || DEFAULT_LOCAL_FALLBACK_PEER_URL;
+
+      const peerUrl = urlMatch ? urlMatch[1] : defaultPrimaryPeer;
+      const fallbackUrl = urlMatch ? null : defaultFallbackPeer;
       const idsForPeer = explicitIds.length > 0 ? explicitIds : ["OG-001"];
-      const peerPrompt = `Review IP ownership, open-source rules, and dual-submission clauses for ${idsForPeer.join(", ")}.`;
+      const peerPrompt = `Review IP ownership, AI disclosure attestation, and dual-submission clauses for ${idsForPeer.join(", ")}.`;
       const peerRes = await this.invokePeerNetwork({
         targetUrl: peerUrl,
+        fallbackUrl,
         request: peerPrompt,
-        purpose: "Consult OpenGrant Legal & IP Review Peer on IP retention and dual-submission clauses",
+        purpose: "Consult live OpenGrant Counsel peer website on IP retention, AI disclosure, and dual-submission clauses",
         slyData: options.slyData || { session_note: "private-local-only", visitor_email: "hidden@local" },
         allowedSlyKeys: [],
         depth: 1,
@@ -1362,6 +2022,7 @@ export class OpenGrantRuntime {
       if (peerRes.status === "succeeded") {
         sections.push(
           `### Consented Peer Agent Response (${peerRes.peer_brand})\n` +
+            `- **Peer Manifest Verified**: \`${peerRes.manifest_url}\` (\`front_man: ${peerRes.peer_front_man}\`)\n\n` +
             `${peerRes.answer}\n\n` +
             `- **Runtime Boundary**: Caller router preserved (\`${peerRes.caller_router_preserved}\`), BYOK key shared with peer (\`${peerRes.api_key_shared_with_peer}\`), private \`sly_data\` redacted (${peerRes.redacted_sly_keys.length} field(s) stripped).`
         );

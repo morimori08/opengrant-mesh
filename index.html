@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OpenGrant Mesh — Open Agentic Web (MVP Profile 0.3)</title>
-  <meta name="description" content="Static open agentic website running portable multi-agent grant discovery, eligibility auditing, expected-value planning, and visitor-consented peer legal review directly in your browser." />
+  <title>OpenGrant Mesh — Interconnected Open Agentic Web &amp; Agentify Kit (MVP Profile 0.3)</title>
+  <meta name="description" content="Static open agentic website and community developer toolkit running multi-agent grant discovery, AI-policy auditing, expected-value planning, cross-site peer legal review (OpenGrant Counsel), and 12-point MVP Profile 0.3 conformance auditing directly in your browser." />
   <link rel="agent-manifest" href="./agent-manifest.json" type="application/json" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -12,13 +12,14 @@
   <header class="masthead">
     <div class="masthead-inner">
       <div class="brand-block">
-        <span class="kicker">WORLDWIDE AGENTIC WEB · MVP PROFILE 0.3</span>
+        <span class="kicker">WORLDWIDE AGENTIC WEB · MVP PROFILE 0.3 · MULTI-SITE ECOSYSTEM</span>
         <h1 class="brand-title">OpenGrant Mesh</h1>
-        <p class="brand-subtitle">Portable multi-agent grant discovery, eligibility compliance, and expected-value planning running directly in your browser.</p>
+        <p class="brand-subtitle">Browser-native multi-agent grant discovery, expected-value planning, live cross-site peer legal counsel, and community MVP 0.3 tooling.</p>
       </div>
       <div class="masthead-controls">
         <div class="status-pill" id="modeBadge" aria-live="polite">Mode: Deterministic Sandbox</div>
         <button type="button" class="btn btn-primary" id="openByokBtn">Inference &amp; BYOK</button>
+        <a class="btn btn-ghost" href="https://morimori08.github.io/opengrant-counsel/" target="_blank" rel="noopener">Peer Site: OpenGrant Counsel ↗</a>
         <a class="btn btn-ghost" href="./agent-manifest.json" target="_blank" rel="noopener">agent-manifest.json</a>
       </div>
     </div>
@@ -62,7 +63,7 @@
       <div class="panel-header">
         <div>
           <h2 class="panel-title">Front Agent: <code>grant_concierge</code></h2>
-          <p class="panel-meta">Delegates to <code>discovery_scout</code>, <code>compliance_auditor</code>, <code>ev_planner</code>, and consented peers.</p>
+          <p class="panel-meta">Delegates to <code>discovery_scout</code>, <code>compliance_auditor</code>, <code>ev_planner</code>, and live peer <code>opengrant_counsel</code>.</p>
         </div>
         <button type="button" class="btn btn-small btn-ghost" id="clearChatBtn">Clear</button>
       </div>
@@ -76,7 +77,7 @@
         <input
           type="text"
           id="queryInput"
-          placeholder="Ask about grants, check eligibility for OG-001, compute EV, or test a peer agent..."
+          placeholder="Ask about grants, check eligibility for OG-001, compute EV, or consult OpenGrant Counsel..."
           autocomplete="off"
           required
         />
@@ -84,12 +85,13 @@
       </form>
     </section>
 
-    <!-- Right Column: Live Trace, Spec Inspector & Peer Security Sandbox -->
-    <aside class="panel inspector-panel" aria-label="Runtime telemetry and specification inspector">
+    <!-- Right Column: Live Trace, Spec Inspector, Peer Security & Community Agentify Kit -->
+    <aside class="panel inspector-panel" aria-label="Runtime telemetry, specification inspector, and developer tools">
       <div class="tabs" role="tablist">
-        <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="trace">Live Agent Trace</button>
-        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="spec">Manifest &amp; Spec</button>
+        <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="trace">Live Trace</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="spec">Manifest</button>
         <button type="button" class="tab" role="tab" aria-selected="false" data-tab="peers">Peer Security</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="agentify">Agentify Kit</button>
       </div>
 
       <!-- Tab 1: Live Agent Trace -->
@@ -101,7 +103,7 @@
           <span>Elapsed: <strong id="statElapsed">0 ms</strong></span>
         </div>
         <div class="trace-list" id="traceList">
-          <p class="empty-note">Run any query to inspect agent delegation, grounded tool results, private context filtering, and peer consent decisions.</p>
+          <p class="empty-note">Run any query to inspect agent delegation, grounded tool results, private context filtering, and cross-site peer consent decisions.</p>
         </div>
       </div>
 
@@ -126,21 +128,112 @@
         <div class="peer-box">
           <h3>Cross-Site Composition &amp; Trust Boundary</h3>
           <p class="peer-copy">
-            Under MVP Profile 0.3, peer networks are fetched as public JSON definitions and executed locally inside your browser.
-            <code>peer_policy.mode</code> is <code>closed</code>, private context (<code>sly_data</code>) is deny-by-default, and visitor BYOK keys are never sent to any peer origin.
+            Invokes the standalone public peer website <strong>OpenGrant Counsel</strong> (<code>https://morimori08.github.io/opengrant-counsel/opengrant_counsel</code>) over HTTPS+CORS after explicit visitor consent, while keeping <code>./peers/legal_review/legal_reviewer</code> as an offline ZIP fallback.
           </p>
           <div class="peer-actions">
-            <button type="button" class="btn btn-primary" id="testPeerConsentBtn">
-              1. Invoke Peer (Triggers Consent Card)
+            <button type="button" class="btn btn-primary" id="testLivePeerConsentBtn">
+              1. Invoke Live External Peer Site (opengrant-counsel)
+            </button>
+            <button type="button" class="btn btn-ghost" id="testPeerConsentBtn">
+              2. Invoke Bundled Fallback Peer (./peers/legal_review)
             </button>
             <button type="button" class="btn btn-outline-danger" id="testPeerBlockedBtn">
-              2. Test Explicit Blocklist (deny_origins)
+              3. Test Explicit Blocklist (deny_origins)
             </button>
             <button type="button" class="btn btn-outline-danger" id="testPeerClosedBtn">
-              3. Test Unlisted Origin (closed policy)
+              4. Test Unlisted Origin (closed policy)
             </button>
           </div>
-          <div class="peer-result-box" id="peerResultBox">Select a test above to observe fail-closed enforcement or the interactive visitor consent flow.</div>
+          <div class="peer-result-box" id="peerResultBox">Select a test above to observe live cross-site consent execution or fail-closed origin enforcement.</div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Community Tool — Agentify Inspector & 1-Click MVP 0.3 Kit -->
+      <div class="tab-pane" id="tab-agentify" role="tabpanel">
+        <div class="agentify-subtabs">
+          <button type="button" class="spec-pill active" data-kitmode="auditor">12-Point Conformance Auditor</button>
+          <button type="button" class="spec-pill" data-kitmode="scaffold">1-Click MVP 0.3 Generator</button>
+        </div>
+
+        <!-- Sub-Pane A: Live Remote URL / Raw JSON Conformance Auditor -->
+        <div id="kitPaneAuditor" class="kit-pane active">
+          <p class="peer-copy">
+            Audit any public agentic website over HTTPS+CORS or paste raw JSON to verify 12-point MVP Profile 0.3 conformance.
+          </p>
+          <div class="preset-row">
+            <button type="button" class="spec-pill" data-auditurl="https://morimori08.github.io/opengrant-mesh/">Mesh (Live)</button>
+            <button type="button" class="spec-pill" data-auditurl="https://morimori08.github.io/opengrant-counsel/">Counsel (Live Peer)</button>
+            <button type="button" class="spec-pill" data-auditurl="./">Local Bundle (./)</button>
+            <button type="button" class="spec-pill" id="toggleRawJsonAuditBtn">Paste Raw JSON</button>
+          </div>
+
+          <div id="auditUrlRow" class="audit-input-row">
+            <input
+              type="text"
+              id="auditUrlInput"
+              value="https://morimori08.github.io/opengrant-counsel/"
+              placeholder="https://example.org/agentic-site/"
+              aria-label="Target agentic website URL"
+            />
+            <button type="button" class="btn btn-primary btn-small" id="runUrlAuditBtn">Audit URL</button>
+          </div>
+
+          <div id="auditRawJsonBox" class="raw-json-box hidden">
+            <label class="mini-field">
+              <span>agent-manifest.json</span>
+              <textarea id="rawManifestInput" rows="3" placeholder='{"spec_profile":"worldwide-agentic-web/mvp-0.3", ...}'></textarea>
+            </label>
+            <label class="mini-field">
+              <span>*.network.json</span>
+              <textarea id="rawNetworkInput" rows="3" placeholder='{"metadata":{"description":"..."}, "tools":[...]}'></textarea>
+            </label>
+            <div class="kit-btn-row">
+              <button type="button" class="btn btn-small btn-ghost" id="fillSampleJsonBtn">Load Current Site JSON</button>
+              <button type="button" class="btn btn-small btn-primary" id="runRawAuditBtn">Audit Pasted JSON</button>
+            </div>
+          </div>
+
+          <div id="auditSummaryBanner" class="validation-strip">Select a preset URL or click Audit URL to run all 12 checks.</div>
+          <div class="kit-btn-row" id="auditExportRow">
+            <button type="button" class="btn btn-small btn-ghost" id="copyBadgeBtn">Copy Badge Markdown</button>
+            <button type="button" class="btn btn-small btn-ghost" id="downloadAuditMdBtn">Download Report (.md)</button>
+          </div>
+          <div id="auditCheckList" class="audit-check-list"></div>
+        </div>
+
+        <!-- Sub-Pane B: 1-Click Agentic Manifest & Network Scaffolding Generator -->
+        <div id="kitPaneScaffold" class="kit-pane hidden">
+          <p class="peer-copy">
+            Agentify any static website in 60 seconds: generate valid <code>agent-manifest.json</code>, Neuro SAN <code>*.network.json</code>, and <code>.well-known/nsdeploy-agent.json</code>.
+          </p>
+          <div class="scaffold-grid">
+            <label class="mini-field">
+              <span>Site Brand</span>
+              <input type="text" id="scafBrand" value="ClimateData Commons" />
+            </label>
+            <label class="mini-field">
+              <span>Public HTTPS URL</span>
+              <input type="url" id="scafUrl" value="https://climatedata.example.org/" />
+            </label>
+            <label class="mini-field">
+              <span>Front Agent Name</span>
+              <input type="text" id="scafFrontMan" value="climate_concierge" />
+            </label>
+            <label class="mini-field">
+              <span>Capabilities (comma-separated)</span>
+              <input type="text" id="scafCaps" value="search_datasets, verify_methodology, compute_carbon_budget" />
+            </label>
+          </div>
+          <div class="kit-btn-row">
+            <button type="button" class="btn btn-small btn-primary" id="generateScaffoldBtn">Generate MVP 0.3 Kit</button>
+            <button type="button" class="btn btn-small btn-ghost" id="auditGeneratedKitBtn">Audit Generated Kit (12/12)</button>
+          </div>
+          <div class="spec-pills" id="scafFileTabs"></div>
+          <pre class="code-viewer code-viewer-compact" id="scafPreview">Click "Generate MVP 0.3 Kit" to build starter files.</pre>
+          <div class="kit-btn-row" style="margin-top: 8px;">
+            <button type="button" class="btn btn-small btn-ghost" id="downloadSingleScafBtn">Download Active File</button>
+            <button type="button" class="btn btn-small btn-primary" id="downloadAllScafBtn">Download Full Kit (.json)</button>
+          </div>
         </div>
       </div>
     </aside>
@@ -196,7 +289,7 @@
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <span>OpenGrant Mesh · MIT License · Built by Yoshitaka Morita (VocadiabloLab) for the Open Agentic Web Challenge</span>
+      <span>OpenGrant Mesh · MIT License · Built by Yoshitaka Morita (VocadiabloLab) · Interconnected with <a href="https://morimori08.github.io/opengrant-counsel/" target="_blank" rel="noopener">OpenGrant Counsel</a></span>
       <span class="footer-links">
         <a href="./agent-manifest.json" target="_blank" rel="noopener">Manifest</a>
         <a href="./opengrant_mesh.network.json" target="_blank" rel="noopener">Network JSON</a>

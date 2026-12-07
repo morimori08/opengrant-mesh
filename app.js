@@ -1,7 +1,11 @@
 import {
   OpenGrantRuntime,
+  DEFAULT_LIVE_COUNSEL_PEER_URL,
+  DEFAULT_LOCAL_FALLBACK_PEER_URL,
   validateManifest,
-  validateNetwork
+  validateNetwork,
+  runConformanceAudit,
+  generateAgenticScaffold
 } from "./runtime/agent-runtime.js";
 
 const STORAGE_KEY = "opengrant_mesh_byok_v1";
@@ -24,6 +28,9 @@ const ROUTER_PRESETS = {
 let runtime = null;
 let loadedArtifacts = {};
 let activeArtifactKey = "manifest";
+let latestAuditReport = null;
+let latestScaffold = null;
+let activeScaffoldFile = "agent-manifest.json";
 
 const els = {
   modeBadge: document.getElementById("modeBadge"),
@@ -53,10 +60,37 @@ const els = {
   profRate: document.getElementById("profRate"),
   profHours: document.getElementById("profHours"),
   // Peer security lab
+  testLivePeerConsentBtn: document.getElementById("testLivePeerConsentBtn"),
   testPeerConsentBtn: document.getElementById("testPeerConsentBtn"),
   testPeerBlockedBtn: document.getElementById("testPeerBlockedBtn"),
   testPeerClosedBtn: document.getElementById("testPeerClosedBtn"),
   peerResultBox: document.getElementById("peerResultBox"),
+  // Agentify Kit (Tab 4)
+  kitPaneAuditor: document.getElementById("kitPaneAuditor"),
+  kitPaneScaffold: document.getElementById("kitPaneScaffold"),
+  auditUrlRow: document.getElementById("auditUrlRow"),
+  auditUrlInput: document.getElementById("auditUrlInput"),
+  runUrlAuditBtn: document.getElementById("runUrlAuditBtn"),
+  toggleRawJsonAuditBtn: document.getElementById("toggleRawJsonAuditBtn"),
+  auditRawJsonBox: document.getElementById("auditRawJsonBox"),
+  rawManifestInput: document.getElementById("rawManifestInput"),
+  rawNetworkInput: document.getElementById("rawNetworkInput"),
+  fillSampleJsonBtn: document.getElementById("fillSampleJsonBtn"),
+  runRawAuditBtn: document.getElementById("runRawAuditBtn"),
+  auditSummaryBanner: document.getElementById("auditSummaryBanner"),
+  auditCheckList: document.getElementById("auditCheckList"),
+  copyBadgeBtn: document.getElementById("copyBadgeBtn"),
+  downloadAuditMdBtn: document.getElementById("downloadAuditMdBtn"),
+  scafBrand: document.getElementById("scafBrand"),
+  scafUrl: document.getElementById("scafUrl"),
+  scafFrontMan: document.getElementById("scafFrontMan"),
+  scafCaps: document.getElementById("scafCaps"),
+  generateScaffoldBtn: document.getElementById("generateScaffoldBtn"),
+  auditGeneratedKitBtn: document.getElementById("auditGeneratedKitBtn"),
+  scafFileTabs: document.getElementById("scafFileTabs"),
+  scafPreview: document.getElementById("scafPreview"),
+  downloadSingleScafBtn: document.getElementById("downloadSingleScafBtn"),
+  downloadAllScafBtn: document.getElementById("downloadAllScafBtn"),
   // BYOK modal
   byokModal: document.getElementById("byokModal"),
   byokForm: document.getElementById("byokForm"),
@@ -87,6 +121,18 @@ function escapeHtml(str) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function downloadTextFile(filename, content, mimeType = "application/json;charset=utf-8") {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /**
@@ -129,7 +175,6 @@ function renderMarkdown(md) {
       continue;
     }
 
-    // Markdown table detection
     if (line.startsWith("|") && line.endsWith("|")) {
       const cells = line
         .slice(1, -1)
@@ -143,7 +188,7 @@ function renderMarkdown(md) {
           out.push("<table><thead><tr>");
           for (const h of cells) out.push(`<th>${formatInline(h)}</th>`);
           out.push("</tr></thead><tbody>");
-          i += 1; // skip separator
+          i += 1;
           continue;
         }
       } else {
@@ -261,9 +306,11 @@ function renderTrace(trace, budget) {
     } else if (ev.type === "policy_check") {
       detail = `${ev.decision} · ${ev.reason}`;
     } else if (ev.type === "peer_consent") {
-      detail = `origin=${ev.origin} · approved=${ev.approved} · sly_data redacted=${ev.redacted_sly_keys.length}`;
+      detail = `origin=${ev.origin} · network=${ev.network} · approved=${ev.approved} · redacted=${ev.redacted_sly_keys.length}`;
+    } else if (ev.type === "peer_fallback") {
+      detail = `Offline fallback → ${ev.fallback_url} (${ev.reason})`;
     } else if (ev.type === "peer_result") {
-      detail = `${ev.peer_brand} (${ev.peer_front_man}) · callerRouterPreserved=${ev.caller_router_preserved} · apiKeyShared=${ev.api_key_shared_with_peer}`;
+      detail = `${ev.peer_brand} (${ev.peer_front_man}) · routerPreserved=${ev.caller_router_preserved} · apiKeyShared=${ev.api_key_shared_with_peer}`;
     } else if (ev.type === "final_answer") {
       detail = `Synthesized grounded response via ${ev.agent}`;
     } else {
@@ -380,8 +427,58 @@ function renderSpecViewer() {
   els.artifactViewer.textContent = data ? JSON.stringify(data, null, 2) : "Unavailable";
 }
 
+function renderAuditReport(report) {
+  latestAuditReport = report;
+  els.auditSummaryBanner.textContent = `${report.score} / ${report.max_score} · ${report.grade} (${report.brand})`;
+  els.auditSummaryBanner.classList.toggle("invalid", !report.conformant);
+
+  els.auditCheckList.innerHTML = "";
+  for (const c of report.checks) {
+    const row = document.createElement("div");
+    row.className = `audit-row ${c.passed ? "pass" : "fail"}`;
+    row.innerHTML = `
+      <div class="audit-row-head">
+        <span>${escapeHtml(c.id)} · ${escapeHtml(c.title)}</span>
+        <span>${escapeHtml(c.status)}</span>
+      </div>
+      <div class="trace-detail">${escapeHtml(c.detail)}</div>
+    `;
+    els.auditCheckList.appendChild(row);
+  }
+}
+
+function renderScaffoldOutput(scaffold) {
+  latestScaffold = scaffold;
+  const filenames = Object.keys(scaffold.files);
+  if (!filenames.includes(activeScaffoldFile)) {
+    activeScaffoldFile = filenames[0];
+  }
+
+  els.scafFileTabs.innerHTML = "";
+  for (const fname of filenames) {
+    const pill = document.createElement("button");
+    pill.type = "button";
+    pill.className = `spec-pill ${fname === activeScaffoldFile ? "active" : ""}`;
+    pill.textContent = fname;
+    pill.addEventListener("click", () => {
+      activeScaffoldFile = fname;
+      renderScaffoldOutput(latestScaffold);
+    });
+    els.scafFileTabs.appendChild(pill);
+  }
+  els.scafPreview.textContent = scaffold.files[activeScaffoldFile] || "";
+}
+
+function switchAgentifySubmode(mode) {
+  document.querySelectorAll("[data-kitmode]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.kitmode === mode);
+  });
+  els.kitPaneAuditor.classList.toggle("hidden", mode !== "auditor");
+  els.kitPaneScaffold.classList.toggle("hidden", mode !== "scaffold");
+}
+
 function setupUiListeners() {
-  // Tabs
+  // Top-level inspector tabs
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tab").forEach((b) => {
@@ -453,12 +550,25 @@ function setupUiListeners() {
   });
 
   // Peer Security Lab buttons
+  els.testLivePeerConsentBtn.addEventListener("click", async () => {
+    if (!runtime) return;
+    const res = await runtime.invokePeerNetwork({
+      targetUrl: DEFAULT_LIVE_COUNSEL_PEER_URL,
+      fallbackUrl: DEFAULT_LOCAL_FALLBACK_PEER_URL,
+      request: "Review IP ownership, AI disclosure attestation, and dual-submission clauses for OG-001 and OG-002.",
+      purpose: "Cross-site HTTPS+CORS peer call to standalone OpenGrant Counsel",
+      slyData: { visitor_email: "hidden@local", byok_api_key: "secret-must-never-leak" },
+      allowedSlyKeys: []
+    });
+    els.peerResultBox.textContent = JSON.stringify(res, null, 2);
+  });
+
   els.testPeerConsentBtn.addEventListener("click", async () => {
     if (!runtime) return;
     const res = await runtime.invokePeerNetwork({
-      targetUrl: "./peers/legal_review/legal_reviewer",
+      targetUrl: DEFAULT_LOCAL_FALLBACK_PEER_URL,
       request: "Review IP ownership and dual-submission clauses for OG-001 and OG-002.",
-      purpose: "Peer legal & IP clause audit on OG-001 and OG-002",
+      purpose: "Bundled offline fallback peer legal & IP clause audit",
       slyData: { visitor_email: "hidden@local", byok_api_key: "secret-must-never-leak" },
       allowedSlyKeys: []
     });
@@ -483,6 +593,129 @@ function setupUiListeners() {
       purpose: "Verify peer_policy.mode=closed fail-closed guard"
     });
     els.peerResultBox.textContent = JSON.stringify(res, null, 2);
+  });
+
+  // Agentify Kit sub-tabs (Auditor vs Scaffolding Generator)
+  document.querySelectorAll("[data-kitmode]").forEach((btn) => {
+    btn.addEventListener("click", () => switchAgentifySubmode(btn.dataset.kitmode));
+  });
+
+  document.querySelectorAll("[data-auditurl]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      els.auditRawJsonBox.classList.add("hidden");
+      els.auditUrlRow.classList.remove("hidden");
+      els.auditUrlInput.value = btn.dataset.auditurl;
+      els.auditSummaryBanner.textContent = `Auditing ${btn.dataset.auditurl} ...`;
+      const originBase =
+        window.location.origin === "null"
+          ? "https://opengrant-mesh.local/"
+          : new URL("./", window.location.href).href;
+      const report = await runConformanceAudit({
+        targetUrl: btn.dataset.auditurl,
+        siteOrigin: originBase
+      });
+      renderAuditReport(report);
+    });
+  });
+
+  els.runUrlAuditBtn.addEventListener("click", async () => {
+    const target = els.auditUrlInput.value.trim();
+    if (!target) return;
+    els.auditSummaryBanner.textContent = `Auditing ${target} ...`;
+    const originBase =
+      window.location.origin === "null"
+        ? "https://opengrant-mesh.local/"
+        : new URL("./", window.location.href).href;
+    const report = await runConformanceAudit({
+      targetUrl: target,
+      siteOrigin: originBase
+    });
+    renderAuditReport(report);
+  });
+
+  els.toggleRawJsonAuditBtn.addEventListener("click", () => {
+    const hidden = els.auditRawJsonBox.classList.toggle("hidden");
+    els.auditUrlRow.classList.toggle("hidden", !hidden);
+  });
+
+  els.fillSampleJsonBtn.addEventListener("click", () => {
+    if (loadedArtifacts.manifest) {
+      els.rawManifestInput.value = JSON.stringify(loadedArtifacts.manifest, null, 2);
+    }
+    if (loadedArtifacts.network) {
+      els.rawNetworkInput.value = JSON.stringify(loadedArtifacts.network, null, 2);
+    }
+  });
+
+  els.runRawAuditBtn.addEventListener("click", async () => {
+    const report = await runConformanceAudit({
+      rawManifest: els.rawManifestInput.value,
+      rawNetwork: els.rawNetworkInput.value
+    });
+    renderAuditReport(report);
+  });
+
+  els.copyBadgeBtn.addEventListener("click", async () => {
+    if (!latestAuditReport) return;
+    try {
+      await navigator.clipboard.writeText(latestAuditReport.badge_markdown);
+      els.copyBadgeBtn.textContent = "Badge Copied";
+      setTimeout(() => {
+        els.copyBadgeBtn.textContent = "Copy Badge Markdown";
+      }, 1400);
+    } catch {
+      els.copyBadgeBtn.textContent = "Copy failed";
+    }
+  });
+
+  els.downloadAuditMdBtn.addEventListener("click", () => {
+    if (!latestAuditReport) return;
+    downloadTextFile(
+      "mvp03-conformance-audit-report.md",
+      latestAuditReport.report_markdown,
+      "text/markdown;charset=utf-8"
+    );
+  });
+
+  // 1-Click Scaffold Generator
+  const runGenerateScaffold = () => {
+    const kit = generateAgenticScaffold({
+      brand: els.scafBrand.value,
+      siteUrl: els.scafUrl.value,
+      frontMan: els.scafFrontMan.value,
+      capabilities: els.scafCaps.value
+    });
+    renderScaffoldOutput(kit);
+    return kit;
+  };
+
+  els.generateScaffoldBtn.addEventListener("click", runGenerateScaffold);
+
+  els.auditGeneratedKitBtn.addEventListener("click", async () => {
+    const kit = latestScaffold || runGenerateScaffold();
+    const report = await runConformanceAudit({
+      rawManifest: kit.manifest,
+      rawNetwork: kit.network,
+      rawWellKnown: kit.wellKnown
+    });
+    switchAgentifySubmode("auditor");
+    renderAuditReport(report);
+  });
+
+  els.downloadSingleScafBtn.addEventListener("click", () => {
+    const kit = latestScaffold || runGenerateScaffold();
+    const content = kit.files[activeScaffoldFile] || "";
+    const safeName = activeScaffoldFile.replaceAll("/", "_");
+    downloadTextFile(safeName, content, "application/json;charset=utf-8");
+  });
+
+  els.downloadAllScafBtn.addEventListener("click", () => {
+    const kit = latestScaffold || runGenerateScaffold();
+    downloadTextFile(
+      `${kit.network_name}_mvp03_starter_kit.json`,
+      JSON.stringify(kit.files, null, 2),
+      "application/json;charset=utf-8"
+    );
   });
 
   // BYOK Modal
@@ -568,15 +801,17 @@ async function bootstrap() {
       els.validationStrip.classList.add("invalid");
     }
 
+    const originBase =
+      window.location.origin === "null"
+        ? "https://opengrant-mesh.local/"
+        : new URL("./", window.location.href).href;
+
     const savedCfg = loadSavedLlmConfig();
     runtime = new OpenGrantRuntime({
       manifest,
       network,
       catalog,
-      siteOrigin:
-        window.location.origin === "null"
-          ? "https://opengrant-mesh.local/"
-          : new URL("./", window.location.href).href,
+      siteOrigin: originBase,
       loadJson,
       llmConfig: savedCfg,
       onPeerConsent: askVisitorPeerConsent
@@ -585,6 +820,22 @@ async function bootstrap() {
     updateModeBadge();
     renderSpecViewer();
     renderCatalogTable();
+
+    // Initialize default 1-Click Starter Kit preview and initial local conformance audit
+    renderScaffoldOutput(
+      generateAgenticScaffold({
+        brand: els.scafBrand.value,
+        siteUrl: els.scafUrl.value,
+        frontMan: els.scafFrontMan.value,
+        capabilities: els.scafCaps.value
+      })
+    );
+    const initialAudit = await runConformanceAudit({
+      rawManifest: manifest,
+      rawNetwork: network,
+      rawWellKnown: wellKnown
+    });
+    renderAuditReport(initialAudit);
 
     // Render sample query buttons directly from agent-manifest.json
     els.sampleQueries.innerHTML = "";
@@ -599,7 +850,7 @@ async function bootstrap() {
 
     appendMessage(
       "agent",
-      `Loaded **${manifest.brand}** (\`${manifest.spec_profile}\`) with **${catalog.grants.length} grounded grants** and **4 specialized agent nodes**. Click any sample query above to test instant deterministic multi-agent orchestration, or configure your Mozilla Otari / OpenAI-compatible BYOK key via **Inference & BYOK**.`,
+      `Loaded **${manifest.brand}** (\`${manifest.spec_profile}\`) with **${catalog.grants.length} grounded grants**, **live cross-site peer link** to **OpenGrant Counsel** (\`https://morimori08.github.io/opengrant-counsel/\`), and the **Agentify Kit** developer auditor. Select any sample query above or open **Agentify Kit** on the right.`,
       "ready"
     );
   } catch (err) {
@@ -607,7 +858,7 @@ async function bootstrap() {
     els.validationStrip.classList.add("invalid");
     appendMessage(
       "agent",
-      `Could not fetch static JSON artifacts (${err.message}). Serve this folder over HTTP/HTTPS (e.g., \`npx serve site\`, \`python3 -m http.server\`, Netlify Drop, or GitHub Pages).`,
+      `Could not fetch static JSON artifacts (${err.message}). Serve this folder over HTTP/HTTPS (e.g., \`python3 -m http.server\`, Netlify Drop, or GitHub Pages).`,
       "error"
     );
   }

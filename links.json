@@ -2,6 +2,7 @@
   "version": 1,
   "networks": {
     "opengrant_mesh": {
+      "opengrant_counsel": "https://morimori08.github.io/opengrant-counsel/opengrant_counsel",
       "legal_reviewer": "./peers/legal_review/legal_reviewer",
       "translation_reviewer": "https://translate-peer.opengrant.example/translation_reviewer"
     }

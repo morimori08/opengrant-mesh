@@ -14,6 +14,11 @@
   ],
   "imports": [
     {
+      "alias": "opengrant_counsel",
+      "default_url": "https://morimori08.github.io/opengrant-counsel/opengrant_counsel",
+      "fallback_url": "./peers/legal_review/legal_reviewer"
+    },
+    {
       "alias": "legal_reviewer",
       "default_url": "./peers/legal_review/legal_reviewer"
     },
